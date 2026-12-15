@@ -22,7 +22,7 @@ button.alt{background:#352f4f;color:#fff;border:1px solid #5a5180}button.small{m
 details{margin:12px 0}summary{cursor:pointer;color:var(--acc2);font-weight:700}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:640px){.grid2{grid-template-columns:1fr}}
 .winner{font-size:1.6rem;font-weight:900;color:var(--acc)}
 </style></head><body><main id="app"><h1>Полный цикл</h1><p>Загрузка игры…</p></main>
-<script src="https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js"></script><script>
+<script src="https://unpkg.com/mqtt@5.17.0/dist/mqtt.min.js"></script><script>if(!window.mqtt)document.write('<script src="https://cdn.jsdelivr.net/npm/mqtt@5.17.0/dist/mqtt.min.js"><\/script>')</script><script>
 'use strict';
 /* ======================= НАСТРОЙКИ И СОДЕРЖАНИЕ ======================= */
 const PRODUCT='узбекские сухофрукты (курага, изюм, чернослив) в фирменной упаковке на экспорт';
@@ -142,8 +142,7 @@ const rand=()=>Math.random().toString(36).slice(2,8).toUpperCase().padEnd(6,'X')
 const roomFromHash=()=>{let m=location.hash.match(/room=([A-Z0-9]{6})/i);return m?m[1].toUpperCase():''};
 const clamp=v=>Math.max(0,Math.min(100,v));
 const fresh=()=>({stage:0,phase:'lobby',teams:TEAMS.map(name=>({name,m:START.m,q:START.q,t:START.t,r:START.r,debt:0,f:{},later:[],trickUsed:false,log:[]})),players:{},votes:{},dec:{},concl:{},results:{},endsAt:0});
-let peer=null,hostConn=null,conns={},mode='',room=roomFromHash(),me='',game=fresh(),alertText='',online=false,clockOff=0;
-const PID='fullcycle26-';
+let mode='',room=roomFromHash(),me='',game=fresh(),alertText='',online=false,clockOff=0;
 const score=c=>Math.round((c.m-c.debt)/5)+c.q+c.t+c.r;
 function fxText(fx){let n={m:'млн',q:'качество',t:'сроки',r:'репутация'};return Object.entries(fx||{}).filter(([k,v])=>v).map(([k,v])=>`<span class="fx ${v>0?'plus':'minus'}">${v>0?'+':''}${v} ${n[k]}</span>`).join(' ')}
 function applyFx(c,fx){fx=fx||{};c.m+=fx.m||0;c.q=clamp(c.q+(fx.q||0));c.t=clamp(c.t+(fx.t||0));c.r=clamp(c.r+(fx.r||0))}
@@ -202,31 +201,34 @@ setInterval(tick,1000);
 /* ======================= ВЕДУЩИЙ ======================= */
 function roomLink(){return location.href.split('#')[0]+'#room='+room}
 function save(){try{sessionStorage.setItem('fullcycle-hosttab',room);localStorage.setItem('fullcycle-host',JSON.stringify({room,game}))}catch(e){}}
-function createRoom(){if(!window.Peer){alertText='Не загрузилась служба соединения. Проверьте интернет и обновите страницу.';render();return}room=rand();mode='host';game=fresh();location.hash='room='+room;save();startPeer()}
-function resumeRoom(){let s=JSON.parse(localStorage.getItem('fullcycle-host'));room=s.room;game=s.game;Object.values(game.players).forEach(p=>p.connected=false);mode='host';location.hash='room='+room;startPeer()}
-const ICE={debug:0};let soft='',hostTry=0,studTry=0,studInfo=null,studTimer=null;
-function softMsg(t){soft=t;render()}
-function startPeer(){alertText='';online=false;render();if(peer&&!peer.destroyed)try{peer.destroy()}catch(e){}
- peer=new Peer(PID+room.toLowerCase()+'-host',ICE);
- peer.on('open',()=>{online=true;hostTry=0;soft='';alertText='';render()});
- peer.on('connection',conn=>{conns[conn.peer]=conn;setupHostConn(conn)});
- peer.on('error',e=>{let t=e&&e.type;if(['peer-unavailable','webrtc','negotiation-failed','disconnected'].includes(t))return;online=false;
-  if(t==='unavailable-id'){hostTry++;if(hostTry<=30){softMsg('🟠 Восстанавливаем комнату… (попытка '+hostTry+')');setTimeout(startPeer,3000)}else{alertText='Не удалось восстановить комнату. Создайте новую.';render()}return}
-  if(t==='browser-incompatible'){alertText='Этот браузер не поддерживает игру. Откройте в Chrome или Safari.';render();return}
-  softMsg('🟠 Связь прервалась — переподключаемся автоматически…');setTimeout(hostRecover,2000)});
- peer.on('disconnected',()=>{online=false;softMsg('🟠 Переподключаемся…');setTimeout(hostRecover,1000)})}
-function hostRecover(){if(mode!=='host'||!peer)return;if(peer.destroyed){startPeer();return}if(peer.disconnected){try{peer.reconnect()}catch(e){startPeer()}}}
-setInterval(()=>{if(mode==='host'&&peer&&(peer.destroyed||peer.disconnected)&&!online)hostRecover()},6000);
-function send(conn){try{if(conn.open)conn.send({type:'state',game,now:Date.now()})}catch(e){}}
-function broadcast(){save();Object.values(conns).forEach(send);render()}
-function setupHostConn(conn){conn.on('open',()=>send(conn));conn.on('data',d=>{if(!d||typeof d!=='object')return;handle(conn,d)});conn.on('close',()=>{if(conn.sid&&game.players[conn.sid])game.players[conn.sid].connected=false;delete conns[conn.peer];broadcast()});conn.on('error',()=>{})}
-function reject(conn,msg){try{conn.send({type:'reject',msg})}catch(e){}}
-function handle(conn,d){
- if(d.type==='join'){let id=String(d.id||'').slice(0,40),t=Number(d.team),role=String(d.role||'');if(!id||!(t===0||t===1)||!ROLE[role])return;let nm=String(d.name||'Студент').trim().slice(0,32)||'Студент';
-  let holder=roleHolder(t,role);if(holder&&holder!==id){reject(conn,`Роль «${ROLE[role].name}» в команде «${TEAMS[t]}» уже занята (${game.players[holder].name}). Выберите другую роль.`);return}
-  let old=game.players[id];if(old&&(old.team!==t||old.role!==role)&&game.phase!=='lobby'){t=old.team;role=old.role}
-  game.players[id]={name:nm,team:t,role,connected:true};conn.sid=id;try{conn.send({type:'welcome',id})}catch(e){}broadcast();return}
- let id=conn.sid,p=game.players[id];if(!p)return;
+function createRoom(){if(!window.mqtt){alertText='Не загрузилась служба соединения. Проверьте интернет и обновите страницу.';render();return}room=rand();mode='host';game=fresh();location.hash='room='+room;save();hostNet()}
+function resumeRoom(){let s=JSON.parse(localStorage.getItem('fullcycle-host'));room=s.room;game=s.game;Object.values(game.players).forEach(p=>p.connected=false);mode='host';location.hash='room='+room;hostNet()}
+/* ===== Связь через публичные MQTT-серверы-посредники (без прямых соединений между телефонами) ===== */
+const BROKERS=window.FC_BROKERS||['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://test.mosquitto.org:8081/mqtt'];
+let clients=[],seen=new Set(),soft='',studInfo=null,lastHb=0,lastNow=0,lastSeen={},joinedOnce=false;
+const T=()=>'fullcycle26/'+room;
+function netConnected(){return clients.some(c=>c.connected)}
+function netStop(){clients.forEach(c=>{try{c.end(true)}catch(e){}});clients=[]}
+function netStart(subs,onMsg,onConnect){netStop();clients=BROKERS.map(url=>{let c;try{c=mqtt.connect(url,{clientId:'fc_'+rand()+rand(),clean:true,connectTimeout:8000,reconnectPeriod:2500,keepalive:20,protocolVersion:4})}catch(e){return null}
+ c.on('connect',()=>{c.subscribe(subs,{qos:0});onConnect&&onConnect(c);netChanged()});c.on('close',netChanged);c.on('offline',netChanged);c.on('error',()=>{});
+ c.on('message',(topic,buf)=>{let d;try{d=JSON.parse(buf.toString())}catch(e){return}if(!d||typeof d!=='object')return;if(d.mid){if(seen.has(d.mid))return;seen.add(d.mid);if(seen.size>5000)seen=new Set([d.mid])}onMsg(topic,d)});return c}).filter(Boolean)}
+function pub(topic,obj,retain){obj.mid=rand()+rand()+Date.now().toString(36);let s=JSON.stringify(obj);clients.forEach(c=>{if(c.connected)try{c.publish(topic,s,{qos:0,retain:!!retain})}catch(e){}})}
+function netChanged(){let was=online;if(mode==='host')online=netConnected();else online=netConnected()&&Date.now()-lastHb<15000;
+ soft=online?'':mode==='host'?'🟠 Подключаемся к серверу связи…':!netConnected()?'🟠 Подключаемся к серверу связи…':'🟠 Ждём ведущего… Проверьте, что у ведущего открыта игра.';if(was!==online)render();else{let n=document.querySelector('.notice:not(.error)');if(!online&&!n)render()}}
+function hostNet(){alertText='';online=false;render();lastSeen={};Object.keys(game.players).forEach(id=>lastSeen[id]=0);
+ netStart([T()+'/up'],(topic,d)=>{let id=String(d.from||'').slice(0,40);if(!id)return;lastSeen[id]=Date.now();if(game.players[id]&&!game.players[id].connected){game.players[id].connected=true;if(d.type==='ping'){broadcast();return}}handle(id,d)},c=>{publishState(c)})}
+function publishState(only){let o={type:'state',game,now:Date.now()};o.mid=rand()+rand()+Date.now().toString(36);let s=JSON.stringify(o);(only?[only]:clients).forEach(c=>{if(c.connected)try{c.publish(T()+'/state',s,{qos:0,retain:true})}catch(e){}})}
+setInterval(()=>{if(mode!=='host')return;pub(T()+'/hb',{t:Date.now()});let ch=false;Object.entries(game.players).forEach(([id,p])=>{let on=Date.now()-(lastSeen[id]||0)<25000;if(p.connected!==on){p.connected=on;ch=true}});if(ch)broadcast()},4000);
+setInterval(()=>{if(mode==='host'&&netConnected())publishState()},20000);
+function broadcast(){save();publishState();render()}
+function reject(id,msg){pub(T()+'/to/'+id,{type:'reject',msg})}
+function handle(id,d){
+ if(d.type==='join'){let t=Number(d.team),role=String(d.role||'');if(!(t===0||t===1)||!ROLE[role])return;let nm=String(d.name||'Студент').trim().slice(0,32)||'Студент';
+  let old=game.players[id];if(old&&game.phase!=='lobby'){t=old.team;role=old.role}
+  let holder=roleHolder(t,role);if(holder&&holder!==id){reject(id,`Роль «${ROLE[role].name}» в команде «${TEAMS[t]}» уже занята (${game.players[holder].name}). Выберите другую роль.`);return}
+  if(old&&old.name===nm&&old.team===t&&old.role===role&&old.connected){publishState();return}
+  game.players[id]={name:nm,team:t,role,connected:true};broadcast();return}
+ let p=game.players[id];if(!p)return;
  if(d.type==='vote'&&game.phase==='decide'){let k=Number(d.opt);if(![0,1,2].includes(k))return;let v=((game.votes[game.stage]??={})[p.team]??={});v[id]=k;broadcast()}
  else if(d.type==='decide'&&game.phase==='decide'&&canDecide(id)){let k=Number(d.opt);if(![0,1,2].includes(k))return;let c=game.teams[p.team];(game.dec[game.stage]??={})[p.team]={opt:k,trick:!!d.trick&&!c.trickUsed};broadcast()}
  else if(d.type==='concl'&&game.phase==='result'){let txt=String(d.text||'').trim().slice(0,400);if(txt.length<3)return;(game.concl[game.stage]??={})[p.team]={text:txt,by:p.name+' ('+ROLE[p.role].name+')'};broadcast()}
@@ -259,24 +261,22 @@ function downloadResults(){let txt='ПОЛНЫЙ ЦИКЛ · комната '+ro
  let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'text/plain;charset=utf-8'}));a.download='Polny_cikl_'+room+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500)}
 function resetGame(){if(!confirm('Удалить результаты и начать заново? Игроки и роли сохранятся.'))return;let pl=game.players;game=fresh();game.players=pl;broadcast()}
 /* ======================= СТУДЕНТ ======================= */
-function joinRoom(){if(!window.Peer){alertText='Не загрузилась служба соединения. Проверьте интернет.';render();return}
+function joinRoom(){if(!window.mqtt){alertText='Не загрузилась служба соединения. Проверьте интернет и обновите страницу.';render();return}
  let code=document.getElementById('code').value.trim().toUpperCase(),nm=document.getElementById('student').value.trim(),t=+document.getElementById('team').value,role=document.getElementById('role').value;
  if(!/^[A-Z0-9]{6}$/.test(code)||!nm){alertText='Введите шестизначный код комнаты и своё имя.';render();return}
- room=code;me=sessionStorage.getItem('fullcycle-p-'+room)||('p'+rand()+rand());sessionStorage.setItem('fullcycle-p-'+room,me);sessionStorage.setItem('fullcycle-me-'+room,JSON.stringify({name:nm,team:t,role}));mode='student';studTry=0;soft='';location.hash='room='+room;connectStudent({name:nm,team:t,role})}
-function connectStudent(info){studInfo=info;clearTimeout(studTimer);online=false;if(!soft)alertText='';render();if(peer)try{peer.destroy()}catch(e){}
- const retry=()=>{studTry++;if(studTry>40){alertText='Не получается подключиться. Проверьте, что у ведущего открыта игра (🟢 Онлайн), и обновите страницу. Можно переключиться на мобильный интернет.';soft='';render();return}soft='🟠 Подключаемся к комнате… (попытка '+studTry+')';render();clearTimeout(studTimer);studTimer=setTimeout(()=>connectStudent(studInfo),2500)};
- peer=new Peer(undefined,ICE);let done=false;
- peer.on('open',()=>{hostConn=peer.connect(PID+room.toLowerCase()+'-host',{reliable:true});
-  let to=setTimeout(()=>{if(!done)retry()},12000);
-  hostConn.on('open',()=>{done=true;clearTimeout(to);online=true;studTry=0;soft='';alertText='';hostConn.send({type:'join',id:me,...info});render()});
-  hostConn.on('data',d=>{if(d?.type==='state'){game=d.game;clockOff=d.now-Date.now();render()}else if(d?.type==='reject'){alertText=d.msg;soft='';mode='';studInfo=null;clearTimeout(studTimer);sessionStorage.removeItem('fullcycle-me-'+room);try{peer.destroy()}catch(e){}render()}});
-  hostConn.on('close',()=>{if(mode!=='student')return;online=false;done=true;clearTimeout(to);retry()});hostConn.on('error',()=>{})});
- peer.on('error',e=>{if(mode!=='student'||done&&online)return;if(!done){done=true;retry()}});
- peer.on('disconnected',()=>{if(mode==='student'&&!online)return;try{peer.reconnect()}catch(e){}})}
-function send2(d){if(mode==='student'&&hostConn?.open)hostConn.send(d)}
+ room=code;me=sessionStorage.getItem('fullcycle-p-'+room)||('p'+rand()+rand());sessionStorage.setItem('fullcycle-p-'+room,me);sessionStorage.setItem('fullcycle-me-'+room,JSON.stringify({name:nm,team:t,role}));mode='student';soft='';alertText='';location.hash='room='+room;connectStudent({name:nm,team:t,role})}
+function sendJoin(){if(studInfo)pub(T()+'/up',{type:'join',from:me,...studInfo})}
+function connectStudent(info){studInfo=info;online=false;lastHb=0;lastNow=0;soft='🟠 Подключаемся к серверу связи…';render();
+ netStart([T()+'/state',T()+'/hb',T()+'/to/'+me],(topic,d)=>{
+  if(topic===T()+'/hb'){let first=Date.now()-lastHb>15000;lastHb=Date.now();if(first){netChanged();render()}return}
+  if(topic===T()+'/state'&&d.type==='state'&&d.game){if(d.now<lastNow)return;lastNow=d.now;game=d.game;clockOff=d.now-Date.now();if(Date.now()-d.now<60000)lastHb=Math.max(lastHb,Date.now());if(!game.players[me]&&studInfo)sendJoin();netChanged();render();return}
+  if(topic===T()+'/to/'+me&&d.type==='reject'){alertText=d.msg;soft='';mode='';studInfo=null;netStop();sessionStorage.removeItem('fullcycle-me-'+room);render()}
+ },c=>{sendJoin()})}
+setInterval(()=>{if(mode!=='student'||!studInfo)return;if(!game.players[me])sendJoin();else pub(T()+'/up',{type:'ping',from:me});netChanged()},6000);
+function send2(d){if(mode==='student')pub(T()+'/up',{...d,from:me})}
 function vote(k){send2({type:'vote',opt:k})}
 function decide(){let k=+document.getElementById('decOpt').value,tr=document.getElementById('decTrick');send2({type:'decide',opt:k,trick:tr?tr.checked:false})}
 function sendConcl(){let v=document.getElementById('concl').value.trim();if(v.length<3){alert('Напишите вывод хотя бы одним предложением.');return}send2({type:'concl',text:v})}
 /* автоматический возврат студента после обновления страницы */
-(function boot(){if(room){try{let h=JSON.parse(localStorage.getItem('fullcycle-host')||'null');if(h&&h.room===room&&h.game&&window.Peer&&sessionStorage.getItem('fullcycle-hosttab')===room){resumeRoom();return}}catch(e){}let s=sessionStorage.getItem('fullcycle-me-'+room),id=sessionStorage.getItem('fullcycle-p-'+room);if(s&&id&&window.Peer){me=id;mode='student';connectStudent(JSON.parse(s));return}}render()})();
+(function boot(){if(room){try{let h=JSON.parse(localStorage.getItem('fullcycle-host')||'null');if(h&&h.room===room&&h.game&&window.mqtt&&sessionStorage.getItem('fullcycle-hosttab')===room){resumeRoom();return}}catch(e){}let s=sessionStorage.getItem('fullcycle-me-'+room),id=sessionStorage.getItem('fullcycle-p-'+room);if(s&&id&&window.mqtt){me=id;mode='student';connectStudent(JSON.parse(s));return}}render()})();
 </script></body></html>
