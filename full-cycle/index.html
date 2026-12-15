@@ -204,7 +204,7 @@ function roomLink(){return location.href.split('#')[0]+'#room='+room}
 function save(){try{sessionStorage.setItem('fullcycle-hosttab',room);localStorage.setItem('fullcycle-host',JSON.stringify({room,game}))}catch(e){}}
 function createRoom(){if(!window.Peer){alertText='Не загрузилась служба соединения. Проверьте интернет и обновите страницу.';render();return}room=rand();mode='host';game=fresh();location.hash='room='+room;save();startPeer()}
 function resumeRoom(){let s=JSON.parse(localStorage.getItem('fullcycle-host'));room=s.room;game=s.game;Object.values(game.players).forEach(p=>p.connected=false);mode='host';location.hash='room='+room;startPeer()}
-const ICE={config:{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},{urls:'stun:stun2.l.google.com:19302'},{urls:'stun:global.stun.twilio.com:3478'}]},debug:0};let soft='',hostTry=0,studTry=0,studInfo=null,studTimer=null;
+const ICE={debug:0};let soft='',hostTry=0,studTry=0,studInfo=null,studTimer=null;
 function softMsg(t){soft=t;render()}
 function startPeer(){alertText='';online=false;render();if(peer&&!peer.destroyed)try{peer.destroy()}catch(e){}
  peer=new Peer(PID+room.toLowerCase()+'-host',ICE);
