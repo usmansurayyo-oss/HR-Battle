@@ -153,7 +153,7 @@ function canDecide(id){let p=game.players[id];if(!p)return false;if(p.role==='di
 function freeRoles(i){return ROLES.filter(r=>!roleHolder(i,r.id))}
 /* ======================= ЭКРАНЫ ======================= */
 function header(){return `<div class="eyebrow">🎲 ПОЛНЫЙ ЦИКЛ · ЖИВАЯ ИГРА</div><h1>От идеи до покупателя</h1><div class="row"><span class="pill">2 команды × 5 ролей</span><span class="pill">5 этапов · 90 минут</span></div>`}
-function notice(){return alertText?`<div class="notice error">${esc(alertText)}</div>`:''}
+function notice(){return (alertText?`<div class="notice error">${esc(alertText)}</div>`:'')+(soft&&!online?`<div class="notice">${esc(soft)}</div>`:'')}
 function progress(){return `<div class="progress">${STAGES.map((s,k)=>`<i class="${k<game.stage||game.phase==='final'?'done':k===game.stage&&game.phase!=='lobby'?'now':''}"></i>`).join('')}</div>`}
 function timerHtml(){if(game.phase!=='decide'||!game.endsAt)return '';return `<span class="pill timer" id="timer">⏱ --:--</span>`}
 function landing(){let saved=null;try{saved=JSON.parse(localStorage.getItem('fullcycle-host')||'null')}catch(e){}
@@ -201,10 +201,22 @@ function tick(){let el=document.getElementById('timer');if(!el||!game.endsAt)ret
 setInterval(tick,1000);
 /* ======================= ВЕДУЩИЙ ======================= */
 function roomLink(){return location.href.split('#')[0]+'#room='+room}
-function save(){try{localStorage.setItem('fullcycle-host',JSON.stringify({room,game}))}catch(e){}}
+function save(){try{sessionStorage.setItem('fullcycle-hosttab',room);localStorage.setItem('fullcycle-host',JSON.stringify({room,game}))}catch(e){}}
 function createRoom(){if(!window.Peer){alertText='Не загрузилась служба соединения. Проверьте интернет и обновите страницу.';render();return}room=rand();mode='host';game=fresh();location.hash='room='+room;save();startPeer()}
 function resumeRoom(){let s=JSON.parse(localStorage.getItem('fullcycle-host'));room=s.room;game=s.game;Object.values(game.players).forEach(p=>p.connected=false);mode='host';location.hash='room='+room;startPeer()}
-function startPeer(){alertText='';online=false;render();peer=new Peer(PID+room.toLowerCase()+'-host',{debug:0});peer.on('open',()=>{online=true;render()});peer.on('connection',conn=>{conns[conn.peer]=conn;setupHostConn(conn)});peer.on('error',e=>{online=false;alertText='Сбой подключения: '+(e.type==='unavailable-id'?'этот код уже занят. Подождите минуту и нажмите «Продолжить», или создайте новую комнату.':'проверьте интернет и обновите страницу (игра сохранена).');render()});peer.on('disconnected',()=>{online=false;render();setTimeout(()=>{try{peer.reconnect()}catch(e){}},1500)})}
+const ICE={config:{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},{urls:'stun:stun2.l.google.com:19302'},{urls:'stun:global.stun.twilio.com:3478'}]},debug:0};let soft='',hostTry=0,studTry=0,studInfo=null,studTimer=null;
+function softMsg(t){soft=t;render()}
+function startPeer(){alertText='';online=false;render();if(peer&&!peer.destroyed)try{peer.destroy()}catch(e){}
+ peer=new Peer(PID+room.toLowerCase()+'-host',ICE);
+ peer.on('open',()=>{online=true;hostTry=0;soft='';alertText='';render()});
+ peer.on('connection',conn=>{conns[conn.peer]=conn;setupHostConn(conn)});
+ peer.on('error',e=>{let t=e&&e.type;if(['peer-unavailable','webrtc','negotiation-failed','disconnected'].includes(t))return;online=false;
+  if(t==='unavailable-id'){hostTry++;if(hostTry<=30){softMsg('🟠 Восстанавливаем комнату… (попытка '+hostTry+')');setTimeout(startPeer,3000)}else{alertText='Не удалось восстановить комнату. Создайте новую.';render()}return}
+  if(t==='browser-incompatible'){alertText='Этот браузер не поддерживает игру. Откройте в Chrome или Safari.';render();return}
+  softMsg('🟠 Связь прервалась — переподключаемся автоматически…');setTimeout(hostRecover,2000)});
+ peer.on('disconnected',()=>{online=false;softMsg('🟠 Переподключаемся…');setTimeout(hostRecover,1000)})}
+function hostRecover(){if(mode!=='host'||!peer)return;if(peer.destroyed){startPeer();return}if(peer.disconnected){try{peer.reconnect()}catch(e){startPeer()}}}
+setInterval(()=>{if(mode==='host'&&peer&&(peer.destroyed||peer.disconnected)&&!online)hostRecover()},6000);
 function send(conn){try{if(conn.open)conn.send({type:'state',game,now:Date.now()})}catch(e){}}
 function broadcast(){save();Object.values(conns).forEach(send);render()}
 function setupHostConn(conn){conn.on('open',()=>send(conn));conn.on('data',d=>{if(!d||typeof d!=='object')return;handle(conn,d)});conn.on('close',()=>{if(conn.sid&&game.players[conn.sid])game.players[conn.sid].connected=false;delete conns[conn.peer];broadcast()});conn.on('error',()=>{})}
@@ -250,17 +262,21 @@ function resetGame(){if(!confirm('Удалить результаты и нач�
 function joinRoom(){if(!window.Peer){alertText='Не загрузилась служба соединения. Проверьте интернет.';render();return}
  let code=document.getElementById('code').value.trim().toUpperCase(),nm=document.getElementById('student').value.trim(),t=+document.getElementById('team').value,role=document.getElementById('role').value;
  if(!/^[A-Z0-9]{6}$/.test(code)||!nm){alertText='Введите шестизначный код комнаты и своё имя.';render();return}
- room=code;me=sessionStorage.getItem('fullcycle-p-'+room)||('p'+rand()+rand());sessionStorage.setItem('fullcycle-p-'+room,me);sessionStorage.setItem('fullcycle-me-'+room,JSON.stringify({name:nm,team:t,role}));mode='student';location.hash='room='+room;connectStudent({name:nm,team:t,role})}
-function connectStudent(info){alertText='';online=false;render();if(peer)try{peer.destroy()}catch(e){}peer=new Peer(undefined,{debug:0});
+ room=code;me=sessionStorage.getItem('fullcycle-p-'+room)||('p'+rand()+rand());sessionStorage.setItem('fullcycle-p-'+room,me);sessionStorage.setItem('fullcycle-me-'+room,JSON.stringify({name:nm,team:t,role}));mode='student';studTry=0;soft='';location.hash='room='+room;connectStudent({name:nm,team:t,role})}
+function connectStudent(info){studInfo=info;clearTimeout(studTimer);online=false;if(!soft)alertText='';render();if(peer)try{peer.destroy()}catch(e){}
+ const retry=()=>{studTry++;if(studTry>40){alertText='Не получается подключиться. Проверьте, что у ведущего открыта игра (🟢 Онлайн), и обновите страницу. Можно переключиться на мобильный интернет.';soft='';render();return}soft='🟠 Подключаемся к комнате… (попытка '+studTry+')';render();clearTimeout(studTimer);studTimer=setTimeout(()=>connectStudent(studInfo),2500)};
+ peer=new Peer(undefined,ICE);let done=false;
  peer.on('open',()=>{hostConn=peer.connect(PID+room.toLowerCase()+'-host',{reliable:true});
-  hostConn.on('open',()=>{online=true;hostConn.send({type:'join',id:me,...info});render()});
-  hostConn.on('data',d=>{if(d?.type==='state'){game=d.game;clockOff=d.now-Date.now();if(!game.players[me]&&mode==='student'){}render()}else if(d?.type==='reject'){alertText=d.msg;mode='';sessionStorage.removeItem('fullcycle-me-'+room);try{peer.destroy()}catch(e){}render()}else if(d?.type==='welcome'){alertText='';render()}});
-  hostConn.on('close',()=>{online=false;alertText='Связь с ведущим прервалась. Обновите страницу — вы вернётесь в игру автоматически.';render()});hostConn.on('error',()=>{})});
- peer.on('error',e=>{online=false;alertText='Комната не найдена или нет соединения. Проверьте код и что ведущий открыл игру.';render()})}
+  let to=setTimeout(()=>{if(!done)retry()},12000);
+  hostConn.on('open',()=>{done=true;clearTimeout(to);online=true;studTry=0;soft='';alertText='';hostConn.send({type:'join',id:me,...info});render()});
+  hostConn.on('data',d=>{if(d?.type==='state'){game=d.game;clockOff=d.now-Date.now();render()}else if(d?.type==='reject'){alertText=d.msg;soft='';mode='';studInfo=null;clearTimeout(studTimer);sessionStorage.removeItem('fullcycle-me-'+room);try{peer.destroy()}catch(e){}render()}});
+  hostConn.on('close',()=>{if(mode!=='student')return;online=false;done=true;clearTimeout(to);retry()});hostConn.on('error',()=>{})});
+ peer.on('error',e=>{if(mode!=='student'||done&&online)return;if(!done){done=true;retry()}});
+ peer.on('disconnected',()=>{if(mode==='student'&&!online)return;try{peer.reconnect()}catch(e){}})}
 function send2(d){if(mode==='student'&&hostConn?.open)hostConn.send(d)}
 function vote(k){send2({type:'vote',opt:k})}
 function decide(){let k=+document.getElementById('decOpt').value,tr=document.getElementById('decTrick');send2({type:'decide',opt:k,trick:tr?tr.checked:false})}
 function sendConcl(){let v=document.getElementById('concl').value.trim();if(v.length<3){alert('Напишите вывод хотя бы одним предложением.');return}send2({type:'concl',text:v})}
 /* автоматический возврат студента после обновления страницы */
-(function boot(){if(room){let s=sessionStorage.getItem('fullcycle-me-'+room),id=sessionStorage.getItem('fullcycle-p-'+room);if(s&&id&&window.Peer){me=id;mode='student';connectStudent(JSON.parse(s));return}}render()})();
+(function boot(){if(room){try{let h=JSON.parse(localStorage.getItem('fullcycle-host')||'null');if(h&&h.room===room&&h.game&&window.Peer&&sessionStorage.getItem('fullcycle-hosttab')===room){resumeRoom();return}}catch(e){}let s=sessionStorage.getItem('fullcycle-me-'+room),id=sessionStorage.getItem('fullcycle-p-'+room);if(s&&id&&window.Peer){me=id;mode='student';connectStudent(JSON.parse(s));return}}render()})();
 </script></body></html>
