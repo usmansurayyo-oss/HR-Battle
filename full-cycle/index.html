@@ -25,21 +25,21 @@ details{margin:12px 0}summary{cursor:pointer;color:var(--acc2);font-weight:700}.
 <script src="https://unpkg.com/mqtt@5.17.0/dist/mqtt.min.js"></script><script>if(!window.mqtt)document.write('<script src="https://cdn.jsdelivr.net/npm/mqtt@5.17.0/dist/mqtt.min.js"><\/script>')</script><script>
 'use strict';
 /* ======================= НАСТРОЙКИ И СОДЕРЖАНИЕ ======================= */
-const PRODUCT='узбекские сухофрукты (курага, изюм, чернослив) в фирменной упаковке на экспорт';
-const TEAMS=['Oltin Vodiy','Samarqand Fruit'];
+let PRODUCT='узбекские сухофрукты (курага, изюм, чернослив) в фирменной упаковке на экспорт';
+let TEAMS=['Oltin Vodiy','Samarqand Fruit'];
 const START={m:300,q:50,t:50,r:50};
 const STAGE_MIN=14;
-const ROLES=[
+let ROLES=[
  {id:'dir',name:'Директор',icon:'👔',subj:'Менеджмент',job:'Слушает всех и подаёт итоговое решение команды. Решает, когда разыграть карту «Удар по конкуренту».'},
  {id:'fin',name:'Финансист',icon:'💰',subj:'Основы бизнеса',job:'Следит за деньгами, себестоимостью и рисками. Предупреждает, если компания идёт к кредиту.'},
  {id:'prod',name:'Начальник производства',icon:'🏭',subj:'Управление производством',job:'Отвечает за цех, мощности и качество продукта.'},
  {id:'log',name:'Логист',icon:'🚚',subj:'Логистика',job:'Поставщики, склад, маршруты и сроки доставки.'},
  {id:'mkt',name:'Маркетолог',icon:'📣',subj:'Бренд и ПО для бизнеса',job:'Бренд, цена, каналы продаж и цифровые инструменты.'}
 ];
-const ROLE=Object.fromEntries(ROLES.map(r=>[r.id,r]));
-const MNAME={ru:'Россия · масс-маркет',uae:'ОАЭ · премиум',cn:'Китай · онлайн'};
+let ROLE=Object.fromEntries(ROLES.map(r=>[r.id,r]));
+let MNAME={ru:'Россия · масс-маркет',uae:'ОАЭ · премиум',cn:'Китай · онлайн'};
 /* fx: m — деньги (млн сумов), q — качество, t — сроки, r — репутация */
-const STAGES=[
+let STAGES=[
 {title:'Идея и рынок',subj:'Основы бизнеса · Маркетинг',
  story:'Ваша компания из Ферганской долины выводит на рынок '+PRODUCT+'. Стартовый капитал — 300 млн сумов. Первый и главный вопрос: куда и для кого продаём?',
  question:'Какой рынок и сегмент выбирает компания?',
@@ -127,13 +127,151 @@ const STAGES=[
  event:c=>[]
 }];
 /* Отложенные последствия: срабатывают на указанном этапе (индекс 0–4) */
-const LATER={
+let LATER={
  uaeQuality:{at:4,src:'Рынок ОАЭ (этап 1)',run:c=>c.q>=70?{text:'Премиальный рынок оценил высокое качество — повторные заказы.',fx:{m:120,r:5}}:c.q<60?{text:'Премиум-покупатели вернули партию: качество ниже стандарта.',fx:{m:-60,r:-20}}:{text:'Качество на грани стандарта — повторных заказов немного.',fx:{m:20}}},
  ownPayback:{at:4,src:'Своя линия (этап 2)',run:c=>({text:'Своя линия окупилась: низкая себестоимость на больших объёмах.',fx:{m:60}})},
  cheapMold:{at:4,src:'Дешёвые фермеры (этап 3)',run:c=>({text:'В части партии нашли плесень: сырьё без контроля.',fx:{q:-15,r:-10}})},
  certBonus:{at:4,src:'Сертифицированный кооператив (этап 3)',run:c=>({text:'Сертификат на упаковке повысил доверие покупателей.',fx:{r:10}})},
  warehouse:{at:4,src:'Склад-холодильник (этап 3)',run:c=>({text:'Склад-холодильник сохранил партию: почти нет потерь.',fx:{m:40,q:5}})}
 };
+/* ===================== СЦЕНАРИЙ 2: СЛУЖБА ДОСТАВКИ ===================== */
+const SC_FRUIT={id:'fruit',title:'🍑 Сухофрукты на экспорт (товар)',product:PRODUCT,teams:TEAMS,roles:ROLES,mname:MNAME,stages:STAGES,later:LATER,mlabel:'Рынок'};
+const D_ROLES=[
+ {id:'dir',name:'Директор',icon:'👔',subj:'Менеджмент',job:'Слушает всех и подаёт итоговое решение команды. Решает, когда разыграть карту «Удар по конкуренту».'},
+ {id:'fin',name:'Финансист',icon:'💰',subj:'Основы бизнеса',job:'Считает деньги, себестоимость заказа, окупаемость и риски.'},
+ {id:'prod',name:'Операционный менеджер',icon:'🏭',subj:'Управление производством',job:'Курьеры, склад, смены и качество работы.'},
+ {id:'log',name:'Логист',icon:'🚚',subj:'Логистика',job:'Маршруты, сроки доставки, транспорт.'},
+ {id:'mkt',name:'Маркетолог и IT',icon:'📱',subj:'Бренд и ПО для бизнеса',job:'Цена, бренд, приложение и цифровые инструменты.'}];
+const D_STAGES=[
+{title:'Ниша и клиенты',subj:'Основы бизнеса · Маркетинг',
+ story:'Вы открываете службу доставки в Ташкенте. Стартовый капитал — 300 млн сумов. Сначала решаем главное: что и для кого возим?',
+ question:'Какую нишу выбирает компания?',
+ opts:[
+  {t:'Еда из кафе и ресторанов',d:'Много заказов, маленький чек, жёсткие пики в обед и вечером.',fx:{m:-20,t:-5},set:{market:'food'}},
+  {t:'Посылки для интернет-магазинов',d:'Стабильный поток заказов от бизнеса, нужен склад для сортировки.',fx:{m:-40,q:5},set:{market:'ecom'},later:['ecomVolume']},
+  {t:'Межгородская доставка по Узбекистану',d:'Большие расстояния и высокий чек, но долгие сроки и сложная логистика.',fx:{m:-50,r:5},set:{market:'inter'},later:['interLong']}],
+ hints:{
+  dir:'Вы подаёте решение. Перед этим спросите каждого: «Что ты видишь у себя?» Подсказки у всех разные.',
+  fin:'Наши оценки среднего чека: еда — около 20 тыс. сумов, посылка по городу — около 30 тыс., межгород — от 60 тыс. Но заказов еды в разы больше. Если деньги упадут ниже 50 млн, банк даст кредит под 30%.',
+  prod:'Для еды нужно много курьеров в пиковые часы, склад почти не нужен. Посылкам нужен сортировочный склад. Для межгорода нужны машины, а не скутеры.',
+  log:'По городу в пробки доставка занимает 40–90 минут. Межгород: до Самарканда около 300 км, до Нукуса больше 1000 км.',
+  mkt:'В доставке еды уже есть крупные агрегаторы — конкуренция жёсткая. Интернет-магазинам нужен надёжный партнёр с трекингом. На межгороде клиенты ценят надёжность выше цены.'},
+ trick:{name:'Эксклюзив с крупным партнёром',desc:'Вы подписываете эксклюзив с крупнейшим партнёром своей ниши — сетью ресторанов, маркетплейсом или оптовиком (−15 млн). Если соперник выбрал ТУ ЖЕ нишу, он теряет этого партнёра: −40 млн и −5 репутации. Если ниши разные — деньги потрачены зря.',fx:{m:-15},rival:{m:-40,r:-5},
+  works:(me,rv)=>rv.f.market===me.f.market,failText:'Соперник выбрал другую нишу — эксклюзив ему не помешал.'},
+ event:(c,v)=>[
+  ()=>[{text:'Город всё чаще покупает онлайн — заказов больше.',fx:{m:c.f.market==='ecom'?30:c.f.market==='food'?20:10}}],
+  ()=>[{text:'Подорожало топливо.',fx:{m:c.f.market==='inter'?-30:-10}}],
+  ()=>c.f.market==='inter'?[{text:'В центре ввели новые правила парковки, но межгород это не затронуло.',fx:{}}]:[{text:'В центре ввели новые правила парковки — курьеры теряют время.',fx:{t:c.f.market==='food'?-10:-5}}]][v%3]()
+},
+{title:'Команда и склад',subj:'Управление производством',
+ story:'Ниша выбрана. Теперь нужны люди и место: кто будет возить, где хранить и сортировать заказы?',
+ question:'Как организуем курьеров и склад?',
+ opts:[
+  {t:'Свой штат курьеров на машинах + свой хаб',d:'120 млн. Обученные люди, контроль качества, но постоянные расходы.',fx:{m:-120,q:15,t:10},set:{prod:'own'},later:['ownFleet']},
+  {t:'Курьеры-фрилансеры на скутерах',d:'40 млн. Гибко и дёшево: платим только за заказ. Люди могут уйти в любой момент.',fx:{m:-40,q:-5,t:5},set:{prod:'gig'},later:['gigChurn']},
+  {t:'Аутсорс: склад и машины у логистического оператора (3PL)',d:'60 млн. Ничего не строим, но ваши заказы у оператора не в приоритете.',fx:{m:-60,t:-5},set:{prod:'tpl'}}],
+ extra:(c,o)=>c.f.market==='inter'&&o===1?[{text:'Скутеры не годятся для межгорода — пришлось срочно арендовать машины.',fx:{m:-40,t:-10}}]:[],
+ hints:{
+  dir:'Посмотрите на деньги компании. Если после решения останется меньше 50 млн — автоматически кредит под 30%.',
+  fin:'Свой штат — постоянные расходы: зарплата каждый месяц, даже без заказов. Фрилансеры — переменные: платим за каждый заказ. Что выгоднее при вашем объёме?',
+  prod:'Фрилансеры легко уходят к тому, кто платит больше за заказ. Свой штат надёжнее, но его надо обучать и загружать работой.',
+  log:'Хаб ближе к центру сокращает путь курьера, но аренда дороже. Оператор 3PL берёт склад на себя, но в сезон обслуживает крупных клиентов первыми.',
+  mkt:'Курьер — лицо компании. Вежливость и аккуратность курьера клиент запоминает лучше, чем рекламу.'},
+ trick:{name:'Переманить лучших курьеров соперника',desc:'Вы предлагаете лучшим курьерам соперника больше денег за заказ (−20 млн). У вас сроки +5, у соперника сроки −10 и качество −5. НЕ сработает, если у соперника свой штат: у них договор и соцпакет.',fx:{m:-20,t:5},rival:{t:-10,q:-5},
+  works:(me,rv)=>rv.f.prod!=='own',failText:'У соперника свой штат с договорами — курьеры не ушли.'},
+ event:(c,v)=>[
+  ()=>c.f.prod==='gig'?[{text:'Дождливая неделя: часть фрилансеров отказалась выходить.',fx:{q:-10,t:-5}}]:c.f.prod==='own'?[{text:'Дождливая неделя: свой штат вышел полностью.',fx:{t:5}}]:[{text:'Дождливая неделя: оператор задержал часть заказов.',fx:{t:-5}}],
+  ()=>c.f.prod==='gig'?[{text:'Проверка трудовой инспекции: у части курьеров не оформлены договоры — штраф.',fx:{m:-20}}]:[{text:'Проверка трудовой инспекции прошла без замечаний.',fx:{}}],
+  ()=>c.f.prod==='own'?[{text:'ДТП с машиной компании: ремонт за ваш счёт.',fx:{m:-20}}]:c.f.prod==='gig'?[{text:'Курьер попал в ДТП на скутере, заказы задержались.',fx:{t:-5}}]:[{text:'У оператора сломалась машина, ваши заказы перенесли.',fx:{t:-5,r:-5}}]][v%3]()
+},
+{title:'Маршруты и IT',subj:'Логистика · ПО для бизнеса',
+ story:'Заказы пошли. Каждый день нужно распределять их между курьерами, строить маршруты и отвечать клиентам: «где мой заказ?».',
+ question:'Как управляем заказами и маршрутами?',
+ opts:[
+  {t:'Диспетчер вручную: Excel + Telegram-чат',d:'10 млн. Почти бесплатно, но всё держится на одном человеке.',fx:{m:-10,t:-10,q:-5},set:{it:'manual'}},
+  {t:'Готовая облачная система маршрутов и трекинга (подписка)',d:'50 млн. Маршруты строятся автоматически, клиент видит курьера на карте.',fx:{m:-50,t:15,q:5},set:{it:'saas'},later:['saasData']},
+  {t:'Своё мобильное приложение для клиентов и курьеров',d:'110 млн. Дорого и долго, зато своя база клиентов и свой бренд.',fx:{m:-110,t:10,r:10},set:{it:'app'},later:['appEffect']}],
+ extra:(c,o)=>c.f.market==='inter'&&o===0?[{text:'Межгород без системы: машины часто едут полупустыми.',fx:{m:-20}}]:[],
+ hints:{
+  dir:'Сейчас начнут сказываться решения прошлых этапов. Посмотрите на показатели, прежде чем подавать решение.',
+  fin:'Подписка — небольшой платёж каждый месяц. Своё приложение — большие вложения сразу плюс расходы на поддержку. Посчитайте срок окупаемости.',
+  prod:'Когда курьеров больше 20, распределять заказы вручную почти невозможно: ошибки, простои, двойные выезды.',
+  log:'По оценкам вашего логиста, автоматические маршруты сокращают пробег на 10–20%. Без трекинга диспетчер тонет в звонках «где мой заказ?».',
+  mkt:'Клиенты ждут, что увидят курьера на карте, как в такси. Своё приложение — это ещё и база клиентов для рекламы.'},
+ trick:{name:'Арендовать все свободные машины в сезон',desc:'Перед сезоном вы арендуете все свободные машины в городе (−40 млн). Соперник остаётся без транспорта: сроки −15 и −20 млн на дорогую аренду. НЕ сработает, если у соперника свой автопарк.',fx:{m:-40},rival:{t:-15,m:-20},
+  works:(me,rv)=>rv.f.prod!=='own',failText:'У соперника свой автопарк — аренда ему не нужна.'},
+ event:(c,v)=>[
+  ()=>c.f.it==='manual'?[{text:'Сбой мобильной связи на полдня: диспетчер не дозвонился до курьеров.',fx:{t:-10}}]:[{text:'Сбой мобильной связи на полдня: система восстановила маршруты, когда связь вернулась.',fx:{t:-5}}],
+  ()=>c.f.it==='app'?[{text:'В вашем приложении нашли ошибку при оплате — пришлось срочно исправлять.',fx:{m:-15,r:-5}}]:c.f.it==='manual'?[{text:'Номера клиентов лежат в общем Telegram-чате — клиенты недовольны.',fx:{r:-5}}]:[{text:'Облачная система обновилась без сбоев.',fx:{}}],
+  ()=>c.f.it==='manual'?[{text:'Новогодний пик: заказов вдвое больше, диспетчер не справился.',fx:{t:-15,q:-5}}]:[{text:'Новогодний пик: заказов вдвое больше, система выдержала.',fx:{m:c.f.it==='app'?40:30}}]][v%3]()
+},
+{title:'Цена и продвижение',subj:'Бренд · Маркетинг',
+ story:'Служба работает. Как сделать так, чтобы клиенты выбирали именно вас — и при этом вы зарабатывали?',
+ question:'Какую ценовую стратегию и канал выбираем?',
+ opts:[
+  {t:'Самая низкая цена в городе',d:'20 млн на рекламу «дешевле всех». Много заказов, мало прибыли с каждого.',fx:{m:-20},set:{price:'low'},later:['lowMargin'],extra:c=>[{text:'Низкая цена привела новых клиентов.',fx:{m:c.f.market==='food'?40:c.f.market==='ecom'?30:10}}]},
+  {t:'Премиум: доставка за 60 минут с гарантией',d:'50 млн на бренд и запас курьеров. Если опоздали — деньги клиенту обратно.',fx:{m:-50,r:10},set:{price:'prem'},extra:c=>c.f.market==='inter'?[{text:'«60 минут» на межгороде — невыполнимое обещание. Клиенты не поверили.',fx:{r:-5}}]:[{text:c.f.market==='food'?'За быструю доставку еды клиенты платят охотно.':'Магазины готовы платить за гарантию сроков.',fx:{m:c.f.market==='food'?70:40}}]},
+  {t:'Партнёрство с маркетплейсами и агрегаторами',d:'20 млн на подключение. Партнёры приводят клиентов, но берут комиссию.',fx:{m:-20},set:{price:'part'},extra:c=>[{text:'Партнёры привели поток заказов.',fx:{m:c.f.market==='ecom'?80:c.f.market==='food'?50:30}}]}],
+ hints:{
+  dir:'Сейчас сходится всё: ниша, курьеры, IT и цена. Обещание клиенту должно совпадать с тем, что компания реально может.',
+  fin:'Низкая цена приводит клиентов, но с каждого заказа остаётся меньше. Если прибыль с заказа близка к нулю, рост заказов не спасёт.',
+  prod:'Гарантия «60 минут» требует запаса курьеров в пик. Если сроки компании ниже 60 — обещание будет нарушаться.',
+  log:'Скорость доставки — это показатель «сроки». Посмотрите на него, прежде чем обещать клиентам время.',
+  mkt:'Партнёры приводят клиентов, но забирают комиссию и диктуют правила. Свой бренд растёт дольше, зато клиенты остаются вашими.'},
+ trick:{name:'Сравнительная реклама «Мы быстрее»',desc:'Вы запускаете рекламу, которая сравнивает вас с соперником (−25 млн). У соперника репутация −10 и −20 млн. НЕ сработает, если сроки соперника 60 и выше: клиенты знают, что он быстрый.',fx:{m:-25},rival:{r:-10,m:-20},
+  works:(me,rv)=>rv.t<60,failText:'Соперник и правда быстрый — реклама не убедила клиентов.'},
+ event:(c,v)=>{let a=[];if(c.f.price==='prem'&&c.t<60)a.push({text:'Гарантия «60 минут» нарушена — пришлось возвращать деньги.',fx:{m:-40,r:-10}});
+  a.push([{text:'Конкурент снизил цены на 15%.',fx:c.f.price==='low'?{m:-10}:c.f.price==='part'?{m:-20}:{}},{text:'Праздник в городе — всплеск заказов.',fx:c.t>=50?{m:40}:{m:10,t:-5}},{text:'Курьеры вашей компании попали в городской рейтинг сервиса.',fx:c.q>=60?{r:10}:{r:-10}}][v%3]);
+  if(v%3!==2)a.push(c.q>=60?{text:'Довольные клиенты советуют вас друзьям.',fx:{r:10}}:{text:'Клиенты жалуются на помятые посылки и опоздания.',fx:{r:-10}});return a}
+},
+{title:'Клиент и кризис',subj:'Все предметы',
+ story:['Курьер потерял посылку с дорогим телефоном. Клиент пишет гневные посты в соцсетях.','Курьер нагрубил клиенту — видео набрало сотни тысяч просмотров.','Снегопад: почти треть заказов опоздала на сутки, клиенты возмущены.'],
+ question:'Как компания отвечает?',
+ opts:[
+  {t:'Тихо компенсировать и извиниться лично',d:'20 млн. Этот клиент доволен, но проблема не решена системно.',fx:{m:-20,r:5}},
+  {t:'Не реагировать: такое бывает у всех',d:'Ничего не тратим.',fx:{r:-20}},
+  {t:'Публично признать, компенсировать и изменить правила работы',d:'40 млн. Дорого, но доверие и качество растут.',fx:{m:-40,r:20,q:10},set:{qc:1}}],
+ hints:{
+  dir:'Последний ход. Если карта «Удар по конкуренту» ещё не разыграна — сейчас последний шанс.',
+  fin:'Компенсация — расход сейчас. Сколько заказов вы потеряете, если промолчите? Не забудьте: кредит в финале вычтут с процентами.',
+  prod:'Причина часто в процессах: нет стандартов, обучения, страховки посылок. Вспомните, что вы выбрали на этапе «Команда и склад».',
+  log:'Без трекинга невозможно доказать, где и когда пропала посылка или почему опоздал заказ. Вспомните этап «Маршруты и IT».',
+  mkt:'В соцсетях молчание читается как «нам всё равно». Скорость ответа важнее идеального текста.'},
+ trick:{name:'Переманить ключевой интернет-магазин соперника',desc:'Вы предлагаете главному клиенту соперника лучшие условия: у вас +40 млн, у соперника −40 млн. НЕ сработает, если соперник публично решил проблему — клиент ему доверяет.',fx:{m:40},rival:{m:-40},
+  works:(me,rv)=>!rv.f.qc,failText:'Соперник честно решил проблему — клиент остался с ним.'},
+ event:c=>[]
+}];
+const D_LATER={
+ ecomVolume:{at:4,src:'Интернет-магазины (этап 1)',run:c=>c.q>=50?{text:'Интернет-магазины дали стабильный поток заказов весь сезон.',fx:{m:50}}:{text:'Магазины недовольны качеством — часть ушла к конкурентам.',fx:{r:-10}}},
+ interLong:{at:4,src:'Межгород (этап 1)',run:c=>c.t>=60?{text:'Надёжные сроки на межгороде — появились постоянные оптовые клиенты.',fx:{m:70}}:{text:'Межгород постоянно опаздывал — оптовики ушли.',fx:{m:-30,r:-10}}},
+ ownFleet:{at:4,src:'Свой штат (этап 2)',run:c=>({text:'Обученный штат — меньше ошибок и потерь.',fx:{m:40,q:5}})},
+ gigChurn:{at:4,src:'Фрилансеры (этап 2)',run:c=>({text:'В сезон фрилансеры ушли к тем, кто платил больше.',fx:{t:-15,r:-5}})},
+ saasData:{at:4,src:'Облачная система (этап 3)',run:c=>({text:'Данные системы помогли сократить пробег и расход топлива.',fx:{m:40}})},
+ appEffect:{at:4,src:'Своё приложение (этап 3)',run:c=>({text:'Приложение собрало базу клиентов — пошли повторные заказы.',fx:{m:70}})},
+ lowMargin:{at:4,src:'Низкая цена (этап 4)',run:c=>({text:'Низкая цена «съела» прибыль: заказов много, денег мало.',fx:{m:-40}})}
+};
+const SC_DELIVERY={id:'delivery',title:'🚚 Служба доставки (услуга)',product:'служба доставки в Ташкенте',teams:['Tez Yetkaz','Express Toshkent'],roles:D_ROLES,mname:{food:'Еда из ресторанов',ecom:'Посылки интернет-магазинов',inter:'Межгород'},stages:D_STAGES,later:D_LATER,mlabel:'Ниша'};
+const SC={fruit:SC_FRUIT,delivery:SC_DELIVERY};
+function useScenario(id){const s=SC[id]||SC_FRUIT;PRODUCT=s.product;TEAMS=s.teams;ROLES=s.roles;ROLE=Object.fromEntries(ROLES.map(r=>[r.id,r]));MNAME=s.mname;STAGES=s.stages;LATER=s.later;SCN=s}
+let SCN=SC_FRUIT;
+const storyOf=s=>Array.isArray(s.story)?s.story[((game.rnd||[])[game.stage]||0)%s.story.length]:s.story;
+/* ===================== РАСЧЁТНЫЕ ЗАДАЧИ ЭТАПОВ ===================== */
+const CALC_BONUS={m:20};
+[
+ {q:'Какую прибыль (млн сумов) даёт более выгодный из двух вариантов: масс-маркет в России или премиум в ОАЭ?',unit:'млн сумов',ans:120,sol:'Масс-маркет: 1 000 × 12% = 120 млн. Премиум: 300 × 40% = 120 млн. Прибыль одинаковая! Значит, решают не только деньги, а риски, качество и логистика.',data:{fin:'Маржа: масс-маркет — 12%, премиум — 40%.',mkt:'Ожидаемый оборот за сезон: масс-маркет — 1 000 млн сумов, премиум — 300 млн сумов.'}},
+ {q:'Своя линия стоит 120 млн. За сколько месяцев она окупится?',unit:'месяцев',ans:15,sol:'120 млн ÷ 8 млн в месяц = 15 месяцев.',data:{fin:'Своя линия стоит 120 млн сумов.',prod:'Своя линия снижает себестоимость: экономия около 8 млн сумов в месяц по сравнению с арендой.'}},
+ {q:'Сколько млн сумов компания потеряет на партии, если хранить её без холодильника?',unit:'млн сумов',ans:80,sol:'20 т × 10% = 2 т потерь. 2 т × 40 млн = 80 млн сумов.',data:{log:'Партия — 20 тонн сухофруктов.',prod:'Без холодильника при хранении теряется около 10% партии.',fin:'Закупочная цена — около 40 млн сумов за тонну.'}},
+ {q:'Сколько новых покупателей нужно привлечь, чтобы реклама за 60 млн окупилась?',unit:'покупателей',ans:400,sol:'60 млн ÷ 150 тыс. = 400 покупателей.',data:{mkt:'Рекламная кампания стоит 60 млн сумов.',fin:'Один новый покупатель в среднем приносит 150 тыс. сумов прибыли за сезон.'}},
+ {q:'Сколько млн сумов стоит заменить все бракованные упаковки?',unit:'млн сумов',ans:20,sol:'10 000 × 5% = 500 упаковок. 500 × 40 тыс. = 20 млн сумов.',data:{log:'В первой поставке 10 000 упаковок.',prod:'Брак — около 5% упаковок.',fin:'Замена одной упаковки с доставкой стоит 40 тыс. сумов.'}}
+].forEach((c,k)=>SC_FRUIT.stages[k].calc=c);
+[
+ {q:'Какая максимальная выручка в день среди трёх ниш (тыс. сумов)?',unit:'тыс. сумов в день',ans:6000,sol:'Еда: 300 × 20 = 6 000. Посылки: 120 × 30 = 3 600. Межгород: 40 × 60 = 2 400. Больше всего у еды — 6 000 тыс. Но выручка ещё не прибыль!',data:{fin:'Средний чек: еда — 20 тыс., посылка — 30 тыс., межгород — 60 тыс. сумов.',prod:'Сколько заказов в день мы потянем на старте: еда — 300, посылки — 120, межгород — 40.'}},
+ {q:'При каком количестве заказов в месяц расходы на свой штат и на фрилансеров одинаковы?',unit:'заказов в месяц',ans:7500,sol:'Штат: 15 × 6 млн = 90 млн в месяц. 90 000 тыс. ÷ 12 тыс. за заказ = 7 500 заказов. Больше заказов — выгоднее штат, меньше — фрилансеры.',data:{fin:'Свой штат: 15 курьеров, зарплата 6 млн сумов в месяц каждому.',prod:'Фрилансеру платим 12 тыс. сумов за каждый заказ.'}},
+ {q:'Сколько тыс. сумов в месяц сэкономит система маршрутов на топливе?',unit:'тыс. сумов в месяц',ans:13500,sol:'2 000 км × 15% = 300 км в день. 300 × 1,5 тыс. = 450 тыс. в день. × 30 дней = 13 500 тыс. сумов (13,5 млн).',data:{log:'Все курьеры вместе проезжают 2 000 км в день. Система сокращает пробег на 15%.',fin:'Топливо и износ — 1 500 сумов на километр. В месяце считаем 30 дней.'}},
+ {q:'Сколько заказов в месяц нужно при цене «дешевле всех», чтобы выйти в ноль?',unit:'заказов в месяц',ans:15000,sol:'Прибыль с заказа: 20 − 18 = 2 тыс. Постоянные расходы 30 млн = 30 000 тыс. 30 000 ÷ 2 = 15 000 заказов. Это точка безубыточности.',data:{fin:'Себестоимость одного заказа — 18 тыс. сумов. Постоянные расходы — 30 млн сумов в месяц.',mkt:'Цена «дешевле всех» — 20 тыс. сумов за заказ.'}},
+ {q:'Сколько млн сумов прибыли в месяц потеряет компания, если промолчит?',unit:'млн сумов в месяц',ans:4,sol:'200 клиентов × 4 заказа × 5 тыс. = 4 000 тыс. = 4 млн сумов в месяц. А компенсация пострадавшему — разовый расход.',data:{mkt:'Если промолчать, по оценке уйдут около 200 клиентов.',log:'Один клиент в среднем делает 4 заказа в месяц.',fin:'Прибыль с одного заказа — 5 тыс. сумов.'}}
+].forEach((c,k)=>SC_DELIVERY.stages[k].calc=c);
+const calcOk=(c,v)=>Math.abs(v-c.ans)<=Math.max(Math.abs(c.ans)*0.005,0.001);
 const LOAN_LIMIT=50,LOAN=150,LOAN_BACK=195;
 /* ======================= СОСТОЯНИЕ ======================= */
 const $=document.getElementById('app');
@@ -141,7 +279,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&
 const rand=()=>Math.random().toString(36).slice(2,8).toUpperCase().padEnd(6,'X');
 const roomFromHash=()=>{let m=location.hash.match(/room=([A-Z0-9]{6})/i);return m?m[1].toUpperCase():''};
 const clamp=v=>Math.max(0,Math.min(100,v));
-const fresh=()=>({stage:0,phase:'lobby',teams:TEAMS.map(name=>({name,m:START.m,q:START.q,t:START.t,r:START.r,debt:0,f:{},later:[],trickUsed:false,log:[]})),players:{},votes:{},dec:{},concl:{},results:{},endsAt:0});
+const fresh=(sc)=>{sc=sc||'fruit';useScenario(sc);return {scenario:sc,rnd:[],calc:{},stage:0,phase:'lobby',teams:TEAMS.map(name=>({name,m:START.m,q:START.q,t:START.t,r:START.r,debt:0,f:{},later:[],trickUsed:false,log:[]})),players:{},votes:{},dec:{},concl:{},results:{},endsAt:0}};
 let mode='',room=roomFromHash(),me='',game=fresh(),alertText='',online=false,clockOff=0;
 const score=c=>Math.round((c.m-c.debt)/5)+c.q+c.t+c.r;
 function fxText(fx){let n={m:'млн',q:'качество',t:'сроки',r:'репутация'};return Object.entries(fx||{}).filter(([k,v])=>v).map(([k,v])=>`<span class="fx ${v>0?'plus':'minus'}">${v>0?'+':''}${v} ${n[k]}</span>`).join(' ')}
@@ -157,18 +295,18 @@ function progress(){return `<div class="progress">${STAGES.map((s,k)=>`<i class=
 function timerHtml(){if(game.phase!=='decide'||!game.endsAt)return '';return `<span class="pill timer" id="timer">⏱ --:--</span>`}
 function landing(){let saved=null;try{saved=JSON.parse(localStorage.getItem('fullcycle-host')||'null')}catch(e){}
  return header()+notice()+`<div class="card"><h2>👩‍🏫 Ведущий</h2><p>Создайте комнату и отправьте студентам ссылку или код. Ваш телефон или компьютер должен оставаться на странице игры до конца.</p><button class="full" onclick="createRoom()">Создать игровую комнату</button>${saved&&saved.room&&saved.game&&saved.game.phase!=='final'?`<button class="alt full" style="margin-top:10px" onclick="resumeRoom()">↩️ Продолжить игру ${esc(saved.room)} (этап ${saved.game.stage+1})</button>`:''}</div>
-<div class="card"><h2>🎓 Студент</h2><label>Код комнаты</label><input id="code" autocomplete="off" maxlength="6" value="${esc(room)}" placeholder="Например AB12CD"><label>Имя и фамилия</label><input id="student" maxlength="32" placeholder="Имя Фамилия"><label>Команда</label><select id="team">${TEAMS.map((n,i)=>`<option value="${i}">${esc(n)}</option>`).join('')}</select><label>Роль</label><select id="role">${ROLES.map(r=>`<option value="${r.id}">${r.icon} ${esc(r.name)} — ${esc(r.subj)}</option>`).join('')}</select><button class="full" onclick="joinRoom()">Войти в игру</button></div><p class="mini">Нужен интернет. Работает в обычном браузере телефона, ничего устанавливать не надо.</p>`}
+<div class="card"><h2>🎓 Студент</h2><label>Код комнаты</label><input id="code" autocomplete="off" maxlength="6" value="${esc(room)}" placeholder="Например AB12CD"><label>Имя и фамилия</label><input id="student" maxlength="32" placeholder="Имя Фамилия"><label>Команда</label><select id="team"><option value="0">Команда 1</option><option value="1">Команда 2</option></select><label>Роль</label><select id="role"><option value="dir">👔 Директор</option><option value="fin">💰 Финансист</option><option value="prod">🏭 Производство / операции</option><option value="log">🚚 Логист</option><option value="mkt">📣 Маркетинг / IT</option></select><button class="full" onclick="joinRoom()">Войти в игру</button></div><p class="mini">Нужен интернет. Работает в обычном браузере телефона, ничего устанавливать не надо.</p>`}
 function statsHtml(c){return `<div class="stats"><div class="stat"><b>${c.m-c.debt}</b><small>💰 капитал, млн${c.debt?' (долг '+c.debt+')':''}</small></div><div class="stat"><b>${c.q}</b><small>⭐ качество</small></div><div class="stat"><b>${c.t}</b><small>⏱ сроки</small></div><div class="stat"><b>${c.r}</b><small>❤️ репутация</small></div></div>`}
-function board(){let order=game.teams.map((c,i)=>i).sort((a,b)=>score(game.teams[b])-score(game.teams[a]));return `<div class="card"><h2>📊 Компании</h2>${order.map(i=>{let c=game.teams[i];return `<div class="team"><div class="row"><b>${esc(c.name)}</b><strong>${score(c)} очков</strong></div>${statsHtml(c)}${c.f.market?`<div class="mini" style="margin-top:6px">Рынок: ${esc(MNAME[c.f.market])}${c.trickUsed?' · карта удара разыграна':' · карта удара есть 🃏'}</div>`:''}</div>`}).join('')}<p class="mini">Очки = капитал (минус долг) ÷ 5 + качество + сроки + репутация.</p></div>`}
+function board(){let order=game.teams.map((c,i)=>i).sort((a,b)=>score(game.teams[b])-score(game.teams[a]));return `<div class="card"><h2>📊 Компании</h2>${order.map(i=>{let c=game.teams[i];return `<div class="team"><div class="row"><b>${esc(c.name)}</b><strong>${score(c)} очков</strong></div>${statsHtml(c)}${c.f.market?`<div class="mini" style="margin-top:6px">${esc(SCN.mlabel)}: ${esc(MNAME[c.f.market])}${c.trickUsed?' · карта удара разыграна':' · карта удара есть 🃏'}</div>`:''}</div>`}).join('')}<p class="mini">Очки = капитал (минус долг) ÷ 5 + качество + сроки + репутация.</p></div>`}
 function resultLines(lines){return lines.map(l=>`<div class="line"><div class="src">${esc(l.src)}</div>${esc(l.text)} ${fxText(l.fx)}</div>`).join('')}
 function resultsCard(k,i){let rs=(game.results[k]||{})[i]||[];return `<h3>${esc(game.teams[i].name)}</h3>${resultLines(rs)||'<p>Нет данных</p>'}`}
 function hostView(){let s=STAGES[game.stage],n=Object.keys(game.players).length;
  let lobby=`<div class="card"><div class="row"><h2>👩‍🏫 Комната</h2><span class="pill">${online?'🟢 Онлайн':'🟠 Соединение…'}</span></div><div class="big">${room}</div><p>Ссылка для студентов:</p><div class="link">${esc(roomLink())}</div><button class="full alt" style="margin-top:9px" onclick="copyLink()">📋 Скопировать ссылку</button><h3 style="margin-top:14px">Подключилось: ${n} / 10</h3>${TEAMS.map((t,i)=>`<div class="team"><b>${esc(t)}</b><div class="mini">${ROLES.map(r=>{let id=roleHolder(i,r.id),p=id&&game.players[id];return `${r.icon} ${esc(r.name)}: ${p?esc(p.name)+(p.connected?' 🟢':' ⚪'):'<i>свободно</i>'}`}).join('<br>')}</div></div>`).join('')}<p class="mini">Свободные роли не страшны: их подсказки увидит директор команды (или любой игрок, если директора нет).</p></div>`;
  let body='';
- if(game.phase==='lobby')body=`<div class="card"><h2>Начать занятие</h2><p>Продукт игры: ${esc(PRODUCT)}.</p><button class="full" onclick="startGame()" ${n===0?'disabled':''}>▶️ Начать этап 1</button></div>`;
- else if(game.phase==='decide'){body=`<div class="card"><div class="row"><span class="pill">Этап ${game.stage+1} из 5 · ${esc(s.subj)}</span>${timerHtml()}</div>${progress()}<h2>${esc(s.title)}</h2><p>${esc(s.story)}</p><h3>❓ ${esc(s.question)}</h3>${s.opts.map((o,k)=>`<div class="mini">• <b>${'АБВ'[k]}. ${esc(o.t)}</b> — ${esc(o.d)}</div>`).join('')}<div class="notice">🃏 Карта удара этапа: <b>${esc(s.trick.name)}</b>. ${esc(s.trick.desc)}</div><div class="row"><button class="alt small" onclick="addTime(2)">+2 минуты</button><button class="alt small" onclick="addTime(-2)">−2 минуты</button></div></div>
- <div class="card"><h2>Решения команд</h2>${TEAMS.map((t,i)=>{let d=(game.dec[game.stage]||{})[i];let vs=(game.votes[game.stage]||{})[i]||{};let tally=[0,1,2].map(k=>Object.values(vs).filter(v=>v===k).length);return `<div class="team"><div class="row"><b>${esc(t)}</b><span class="pill">${d?'✅ Решение подано':'⏳ Думают'}</span></div><div class="mini">Голоса команды: А — ${tally[0]}, Б — ${tally[1]}, В — ${tally[2]}</div><details><summary>Выбрать за команду (если телефон отказал)</summary>${s.opts.map((o,k)=>`<button class="alt small" style="margin:4px 4px 0 0" onclick="hostDecide(${i},${k})">${'АБВ'[k]}</button>`).join('')}</details></div>`}).join('')}<button class="full" style="margin-top:10px" onclick="resolveStage()">${TEAMS.every((t,i)=>(game.dec[game.stage]||{})[i])?'🎲 Открыть итоги этапа':'🎲 Открыть итоги (не все подали решение)'}</button><p class="mini">Команда без решения получает штраф: −30 млн и −5 репутации.</p></div>
- <details><summary>Подсказки ролей этого этапа (видны только игрокам)</summary><div class="card">${ROLES.map(r=>`<div class="hint"><b>${r.icon} ${esc(r.name)}:</b> ${esc(s.hints[r.id])}</div>`).join('')}</div></details>`}
+ if(game.phase==='lobby')body=`<div class="card"><h2>Начать занятие</h2><label>Сценарий игры</label><div class="row" style="justify-content:flex-start">${Object.values(SC).map(x=>`<button class="${game.scenario===x.id?'':'alt'}" style="margin:4px 6px 4px 0" onclick="setScenario('${x.id}')">${esc(x.title)}</button>`).join('')}</div><p>Сейчас: <b>${esc(SCN.title)}</b>. События в каждой игре выпадают случайно.</p><button class="full" onclick="startGame()" ${n===0?'disabled':''}>▶️ Начать этап 1</button></div>`;
+ else if(game.phase==='decide'){body=`<div class="card"><div class="row"><span class="pill">Этап ${game.stage+1} из 5 · ${esc(s.subj)}</span>${timerHtml()}</div>${progress()}<h2>${esc(s.title)}</h2><p>${esc(storyOf(s))}</p><h3>❓ ${esc(s.question)}</h3>${s.opts.map((o,k)=>`<div class="mini">• <b>${'АБВ'[k]}. ${esc(o.t)}</b> — ${esc(o.d)}</div>`).join('')}<div class="notice">🃏 Карта удара этапа: <b>${esc(s.trick.name)}</b>. ${esc(s.trick.desc)}</div><div class="row"><button class="alt small" onclick="addTime(2)">+2 минуты</button><button class="alt small" onclick="addTime(-2)">−2 минуты</button></div></div>
+ <div class="card"><h2>Решения команд</h2>${TEAMS.map((t,i)=>{let d=(game.dec[game.stage]||{})[i];let vs=(game.votes[game.stage]||{})[i]||{};let tally=[0,1,2].map(k=>Object.values(vs).filter(v=>v===k).length);return `<div class="team"><div class="row"><b>${esc(t)}</b><span class="pill">${d?'✅ Решение подано':'⏳ Думают'}</span></div><div class="mini">Голоса команды: А — ${tally[0]}, Б — ${tally[1]}, В — ${tally[2]}</div>${s.calc?`<div class="mini">🧮 Расчёт: ${((game.calc||{})[game.stage]||{})[i]?'ответ отправлен':'ещё считают'}</div>`:''}<details><summary>Выбрать за команду (если телефон отказал)</summary>${s.opts.map((o,k)=>`<button class="alt small" style="margin:4px 4px 0 0" onclick="hostDecide(${i},${k})">${'АБВ'[k]}</button>`).join('')}</details></div>`}).join('')}<button class="full" style="margin-top:10px" onclick="resolveStage()">${TEAMS.every((t,i)=>(game.dec[game.stage]||{})[i])?'🎲 Открыть итоги этапа':'🎲 Открыть итоги (не все подали решение)'}</button><p class="mini">Команда без решения получает штраф: −30 млн и −5 репутации.</p></div>
+ <details><summary>Подсказки ролей и ответ расчёта (видны только вам)</summary><div class="card">${ROLES.map(r=>`<div class="hint"><b>${r.icon} ${esc(r.name)}:</b> ${esc(s.hints[r.id])}${s.calc&&s.calc.data[r.id]?'<br><b>📊</b> '+esc(s.calc.data[r.id]):''}</div>`).join('')}${s.calc?`<div class="notice">🧮 ${esc(s.calc.q)}<br><b>Ответ: ${s.calc.ans} (${esc(s.calc.unit)})</b><br>${esc(s.calc.sol)}</div>`:''}</div></details>`}
  else if(game.phase==='result'){let allC=TEAMS.every((t,i)=>(game.concl[game.stage]||{})[i]);body=`<div class="card"><span class="pill">Итоги этапа ${game.stage+1}: ${esc(s.title)}</span>${progress()}<div class="grid2">${TEAMS.map((t,i)=>`<div>${resultsCard(game.stage,i)}</div>`).join('')}</div></div>
  <div class="card"><h2>📝 Выводы команд</h2>${TEAMS.map((t,i)=>{let c=(game.concl[game.stage]||{})[i];return `<div class="team"><b>${esc(t)}</b>${c?`<p style="color:#fff">«${esc(c.text)}»</p><div class="mini">— ${esc(c.by)}</div>`:'<p>⏳ Пишут вывод…</p>'}</div>`}).join('')}<button class="full" style="margin-top:10px" onclick="nextStage()" ${allC?'':'disabled'}>${game.stage===4?'🏆 Показать финал':'➡️ Этап '+(game.stage+2)+': '+esc(STAGES[game.stage+1].title)}</button>${allC?'':`<button class="alt full small" style="margin-top:8px" onclick="nextStage(true)">Пропустить ожидание выводов</button>`}</div>`}
  else if(game.phase==='final')body=finalView();
@@ -182,17 +320,17 @@ function studentView(){let p=game.players[me];if(!p)return landing();let i=p.tea
  if(game.phase==='lobby')return header()+notice()+top+`<div class="card"><h2>Ожидаем начала</h2><p><b>Ваша роль:</b> ${esc(role.job)}</p><p>Продукт игры: ${esc(PRODUCT)}.</p><p>Игроков в комнате: ${Object.keys(game.players).length}</p></div>`;
  if(game.phase==='final')return header()+notice()+top+finalView()+board();
  if(game.phase==='decide'){let d=(game.dec[game.stage]||{})[i],myV=((game.votes[game.stage]||{})[i]||{})[me],vs=(game.votes[game.stage]||{})[i]||{},dec=canDecide(me);
-  let hints=[`<div class="hint"><b>🔒 Ваша подсказка (${esc(role.name)}):</b> ${esc(s.hints[p.role])}</div>`];
-  if(dec)freeRoles(i).forEach(r=>{if(r.id!==p.role)hints.push(`<div class="hint"><b>${r.icon} ${esc(r.name)} (роль свободна):</b> ${esc(s.hints[r.id])}</div>`)});
+  const cd=r=>s.calc&&s.calc.data[r]?`<br><b>📊 Данные для расчёта:</b> ${esc(s.calc.data[r])}`:'';let hints=[`<div class="hint"><b>🔒 Ваша подсказка (${esc(role.name)}):</b> ${esc(s.hints[p.role])}${cd(p.role)}</div>`];
+  if(dec)freeRoles(i).forEach(r=>{if(r.id!==p.role)hints.push(`<div class="hint"><b>${r.icon} ${esc(r.name)} (роль свободна):</b> ${esc(s.hints[r.id])}${cd(r.id)}</div>`)});
   let tally=k=>Object.values(vs).filter(v=>v===k).length;
-  return header()+notice()+top+`<div class="card"><div class="row"><span class="pill">Этап ${game.stage+1} из 5 · ${esc(s.subj)}</span>${timerHtml()}</div>${progress()}<h2>${esc(s.title)}</h2><p>${esc(s.story)}</p>${hints.join('')}<p class="mini">Подсказки у каждой роли разные — обсудите их вслух!</p></div>
-  <div class="card"><h3>❓ ${esc(s.question)}</h3><p class="mini">${dec?'Нажмите вариант, чтобы проголосовать. Итоговое решение подаёте вы — кнопкой ниже.':'Нажмите вариант, за который вы. Итоговое решение подаёт директор.'}</p>${s.opts.map((o,k)=>`<button class="option ${myV===k?'selected':''}" onclick="vote(${k})"><strong>${'АБВ'[k]}. ${esc(o.t)}</strong><span>${esc(o.d)}</span><div class="tally">Голосов в команде: ${tally(k)}</div></button>`).join('')}</div>
+  return header()+notice()+top+`<div class="card"><div class="row"><span class="pill">Этап ${game.stage+1} из 5 · ${esc(s.subj)}</span>${timerHtml()}</div>${progress()}<h2>${esc(s.title)}</h2><p>${esc(storyOf(s))}</p>${hints.join('')}<p class="mini">Подсказки у каждой роли разные — обсудите их вслух!</p></div>
+  ${s.calc?(()=>{let cc=((game.calc||{})[game.stage]||{})[i];return `<div class="card"><h3>🧮 Расчёт этапа</h3><p style="color:#fff">${esc(s.calc.q)}</p><p class="mini">Данные — в подсказках ролей (📊). Соберите их вместе и посчитайте. Верный ответ: +${CALC_BONUS.m} млн сумов. Отправить может любой игрок команды, засчитывается последний ответ.</p><label>Ответ (${esc(s.calc.unit)})</label><input id="calcIn" inputmode="decimal" placeholder="Только число"><button class="full alt" onclick="sendCalc()">Отправить ответ</button>${cc?`<div class="notice ok">Ответ команды: ${esc(cc.v)} (${esc(cc.by)})</div>`:''}</div>`})():''}<div class="card"><h3>❓ ${esc(s.question)}</h3><p class="mini">${dec?'Нажмите вариант, чтобы проголосовать. Итоговое решение подаёте вы — кнопкой ниже.':'Нажмите вариант, за который вы. Итоговое решение подаёт директор.'}</p>${s.opts.map((o,k)=>`<button class="option ${myV===k?'selected':''}" onclick="vote(${k})"><strong>${'АБВ'[k]}. ${esc(o.t)}</strong><span>${esc(o.d)}</span><div class="tally">Голосов в команде: ${tally(k)}</div></button>`).join('')}</div>
   ${dec?`<div class="card"><h3>👔 Итоговое решение команды</h3><label>Вариант</label><select id="decOpt">${s.opts.map((o,k)=>`<option value="${k}" ${d&&d.opt===k?'selected':''}>${'АБВ'[k]}. ${esc(o.t)}</option>`).join('')}</select>${c.trickUsed?'<p class="mini">🃏 Карта удара уже разыграна.</p>':`<div class="notice">🃏 <b>${esc(s.trick.name)}</b><br>${esc(s.trick.desc)}<label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="decTrick" style="width:auto;margin:0" ${d&&d.trick?'checked':''}> Разыграть карту на этом этапе (один раз за игру)</label></div>`}<button class="full" onclick="decide()">${d?'Изменить решение':'✅ Подать решение'}</button>${d?`<div class="notice ok">Решение подано: ${'АБВ'[d.opt]}${d.trick?' + карта удара':''}. Можно изменить, пока ведущий не открыл итоги.</div>`:''}</div>`:d?`<div class="notice ok">✅ Директор подал решение. Ждём итогов этапа.</div>`:''}`+board()}
  if(game.phase==='result'){let cc=(game.concl[game.stage]||{})[i];return header()+notice()+top+`<div class="card"><span class="pill">Итоги этапа ${game.stage+1}: ${esc(s.title)}</span>${progress()}${resultsCard(game.stage,i)}</div><div class="card"><h3>📝 Вывод команды</h3><p class="mini">Что вы поняли на этом этапе? Почему вышло именно так? Без вывода следующий этап не откроется. Писать может любой, сохраняется последний вариант.</p><textarea id="concl" maxlength="400" placeholder="Мы поняли, что…">${esc(cc?cc.text:'')}</textarea><button class="full" onclick="sendConcl()">${cc?'Обновить вывод':'Отправить вывод'}</button>${cc?`<div class="notice ok">Вывод отправлен (${esc(cc.by)}).</div>`:''}</div>`+board()}
  return header()+top}
 /* ======================= ОТРИСОВКА ======================= */
-function render(){let a=document.activeElement,keep=null;if(a&&a.id&&(a.tagName==='TEXTAREA'||a.tagName==='INPUT'||a.tagName==='SELECT'))keep={id:a.id,v:a.value,s:a.selectionStart,e:a.selectionEnd,ch:a.checked};
- let drafts={};['concl','code','student','team','role','decOpt'].forEach(id=>{let el=document.getElementById(id);if(el)drafts[id]=el.value});let tr=document.getElementById('decTrick');let trv=tr?tr.checked:null;
+function render(){useScenario(game.scenario);let a=document.activeElement,keep=null;if(a&&a.id&&(a.tagName==='TEXTAREA'||a.tagName==='INPUT'||a.tagName==='SELECT'))keep={id:a.id,v:a.value,s:a.selectionStart,e:a.selectionEnd,ch:a.checked};
+ let drafts={};['concl','code','student','team','role','decOpt','calcIn'].forEach(id=>{let el=document.getElementById(id);if(el)drafts[id]=el.value});let tr=document.getElementById('decTrick');let trv=tr?tr.checked:null;
  if(mode==='host')$.innerHTML=hostView();else if(mode==='student'&&me&&game.players[me])$.innerHTML=studentView();else $.innerHTML=landing();
  Object.entries(drafts).forEach(([id,v])=>{let el=document.getElementById(id);if(el&&v!==undefined&&(id!=='concl'||v))el.value=v});let tr2=document.getElementById('decTrick');if(tr2&&trv!==null)tr2.checked=trv;
  if(keep){let el=document.getElementById(keep.id);if(el){el.focus();try{if(keep.s!=null)el.setSelectionRange(keep.s,keep.e)}catch(e){}}}tick()}
@@ -231,12 +369,14 @@ function handle(id,d){
  let p=game.players[id];if(!p)return;
  if(d.type==='vote'&&game.phase==='decide'){let k=Number(d.opt);if(![0,1,2].includes(k))return;let v=((game.votes[game.stage]??={})[p.team]??={});v[id]=k;broadcast()}
  else if(d.type==='decide'&&game.phase==='decide'&&canDecide(id)){let k=Number(d.opt);if(![0,1,2].includes(k))return;let c=game.teams[p.team];(game.dec[game.stage]??={})[p.team]={opt:k,trick:!!d.trick&&!c.trickUsed};broadcast()}
+ else if(d.type==='calc'&&game.phase==='decide'){let v=Number(d.v);if(!isFinite(v))return;((game.calc??={})[game.stage]??={})[p.team]={v,by:p.name};broadcast()}
  else if(d.type==='concl'&&game.phase==='result'){let txt=String(d.text||'').trim().slice(0,400);if(txt.length<3)return;(game.concl[game.stage]??={})[p.team]={text:txt,by:p.name+' ('+ROLE[p.role].name+')'};broadcast()}
 }
-function startGame(){if(mode!=='host')return;game.phase='decide';game.stage=0;game.endsAt=Date.now()+STAGE_MIN*60000;broadcast()}
+function setScenario(id){if(mode!=='host'||game.phase!=='lobby'||!SC[id])return;let pl=game.players;game=fresh(id);game.players=pl;broadcast()}
+function startGame(){if(mode!=='host')return;game.rnd=[0,1,2,3,4].map(()=>Math.floor(Math.random()*6));game.phase='decide';game.stage=0;game.endsAt=Date.now()+STAGE_MIN*60000;broadcast()}
 function addTime(min){game.endsAt=Math.max(Date.now(),game.endsAt)+min*60000;broadcast()}
 function hostDecide(i,k){let c=game.teams[i];let prev=(game.dec[game.stage]||{})[i];(game.dec[game.stage]??={})[i]={opt:k,trick:prev?prev.trick:false};broadcast()}
-function resolveStage(){if(mode!=='host'||game.phase!=='decide')return;if(!confirm('Открыть итоги этапа? Решения больше нельзя будет изменить.'))return;
+function resolveStage(){if(mode!=='host'||game.phase!=='decide')return;useScenario(game.scenario);if(!confirm('Открыть итоги этапа? Решения больше нельзя будет изменить.'))return;
  let k=game.stage,s=STAGES[k],dec=game.dec[k]||{},out={0:[],1:[]};
  const add=(i,src,text,fx)=>{applyFx(game.teams[i],fx);out[i].push({src,text,fx:fx||{}})};
  // 1. решения
@@ -250,7 +390,9 @@ function resolveStage(){if(mode!=='host'||game.phase!=='decide')return;if(!confi
  // 3. отложенные последствия
  [0,1].forEach(i=>{let c=game.teams[i];c.later.filter(x=>LATER[x].at===k).forEach(x=>{let r=LATER[x].run(c);if(r)add(i,'⏳ Последствие: '+LATER[x].src,r.text,r.fx)})});
  // 4. события
- [0,1].forEach(i=>{s.event(game.teams[i]).forEach(e=>add(i,'⚡ Событие',e.text,e.fx))});
+ [0,1].forEach(i=>{s.event(game.teams[i],(game.rnd||[])[k]||0).forEach(e=>add(i,'⚡ Событие',e.text,e.fx))});
+ // 4б. расчёт
+ if(s.calc)[0,1].forEach(i=>{let cc=((game.calc||{})[k]||{})[i];if(!cc){out[i].push({src:'🧮 Расчёт',text:`Ответ не отправлен. Правильно: ${s.calc.ans} (${s.calc.unit}). ${s.calc.sol}`,fx:{}});return}if(calcOk(s.calc,cc.v))add(i,'🧮 Расчёт',`Верно: ${cc.v} (${s.calc.unit})! ${s.calc.sol}`,CALC_BONUS);else out[i].push({src:'🧮 Расчёт',text:`Ответ ${cc.v} — неверно. Правильно: ${s.calc.ans} (${s.calc.unit}). ${s.calc.sol}`,fx:{}})});
  // 5. кредит
  [0,1].forEach(i=>{let c=game.teams[i];if(c.m<LOAN_LIMIT&&k<4){c.debt+=LOAN_BACK;add(i,'🏦 Банк',`Денег почти не осталось — компания взяла кредит ${LOAN} млн. Вернуть в финале ${LOAN_BACK} млн (30%).`,{m:LOAN})}});
  game.results[k]=out;game.phase='result';game.endsAt=0;broadcast()}
@@ -273,6 +415,7 @@ function connectStudent(info){studInfo=info;online=false;lastHb=0;lastNow=0;soft
   if(topic===T()+'/to/'+me&&d.type==='reject'){alertText=d.msg;soft='';mode='';studInfo=null;netStop();sessionStorage.removeItem('fullcycle-me-'+room);render()}
  },c=>{sendJoin()})}
 setInterval(()=>{if(mode!=='student'||!studInfo)return;if(!game.players[me])sendJoin();else pub(T()+'/up',{type:'ping',from:me});netChanged()},6000);
+function sendCalc(){let el=document.getElementById('calcIn');let v=parseFloat(String(el.value).replace(/\s/g,'').replace(',','.'));if(!isFinite(v)){alert('Введите число.');return}send2({type:'calc',v});el.value=''}
 function send2(d){if(mode==='student')pub(T()+'/up',{...d,from:me})}
 function vote(k){send2({type:'vote',opt:k})}
 function decide(){let k=+document.getElementById('decOpt').value,tr=document.getElementById('decTrick');send2({type:'decide',opt:k,trick:tr?tr.checked:false})}
